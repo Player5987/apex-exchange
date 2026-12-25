@@ -6,13 +6,14 @@ import './index.css';
 import MyOrders from './pages/MyOrders';
 import OrderBook from './pages/OrderBook';
 import Placeholder from './pages/Placeholder';
+import Portfolio from './pages/Portfolio';
 import Trade from './pages/Trade';
 import { ROUTES } from './routes';
 
 const router = createBrowserRouter([
   {
     element: <AppShell />,
-    children: ROUTES.map((r) => ({ path: r.path, element: r.path === '/trade' ? <Trade /> : r.path === '/order-book' ? <OrderBook /> : r.path === '/my-orders' ? <MyOrders /> : <Placeholder title={r.label} /> })),
+    children: ROUTES.map((r) => ({ path: r.path, element: r.path === '/trade' ? <Trade /> : r.path === '/order-book' ? <OrderBook /> : r.path === '/my-orders' ? <MyOrders /> : r.path === '/portfolio' ? <Portfolio /> : <Placeholder title={r.label} /> })),
   },
 ]);
 
