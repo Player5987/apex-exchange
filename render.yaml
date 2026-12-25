@@ -1,0 +1,19 @@
+services:
+  - type: keyvalue
+    name: apex-redis
+    plan: free
+    region: singapore
+    ipAllowList: []   # reachable only from your Render services
+  - type: web
+    name: apex-exchange
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false   # paste your Neon URL in the dashboard
+      - key: REDIS_URL
+        fromService: {type: keyvalue, name: apex-redis, property: connectionString}
+      - key: BOT_ONLY_WHEN_WATCHED
+        value: "1"

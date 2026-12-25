@@ -1,15 +1,21 @@
 """Demo liquidity: one account quotes prices, another trades against them."""
 import asyncio
 import logging
+import os
 import random
+import time
+from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from . import service
 from .db import Session
-from .models import Account, Instrument, Order, Position
+from .models import Account, Instrument, Order, Position, Trade
+from .stream import viewers
 
 LEVELS = 15
+KEEP = timedelta(minutes=int(os.getenv("KEEP_MINUTES", "30")))  # bot history
+ONLY_WHEN_WATCHED = os.getenv("BOT_ONLY_WHEN_WATCHED") == "1"  # saves free hosting quota
 log = logging.getLogger("bot")
 
 
@@ -61,12 +67,34 @@ async def quote(maker: int, symbol: str):
                             random.randint(20, 300), last + sign * i * step)
 
 
+async def prune(bots: list[int]):
+    """Delete old bot-to-bot history. Anything involving a real user stays."""
+    cutoff = service.now() - KEEP
+    users = select(Order.order_id).where(Order.account_id.not_in(bots))
+    async with service.lock, Session.begin() as db:
+        await db.execute(delete(Trade).where(
+            Trade.executed_at < cutoff,
+            Trade.buy_order_id.not_in(users), Trade.sell_order_id.not_in(users)))
+        await db.execute(delete(Order).where(
+            Order.account_id.in_(bots), Order.status.not_in(service.OPEN),
+            Order.updated_at < cutoff,
+            Order.order_id.not_in(select(Trade.buy_order_id)),
+            Order.order_id.not_in(select(Trade.sell_order_id))))
+
+
 async def run():
     maker, taker, symbols = await accounts()
     for symbol in symbols:
         await quote(maker, symbol)
+    pruned = float("-inf")  # clean up as soon as the bot starts working
     while True:
+        if ONLY_WHEN_WATCHED and not viewers:
+            await asyncio.sleep(2)
+            continue
         try:
+            if time.monotonic() - pruned > 60:
+                await prune([maker, taker])
+                pruned = time.monotonic()
             for symbol in random.sample(symbols, min(4, len(symbols))):
                 await order(taker, symbol, random.choice(["BUY", "SELL"]), "MARKET",
                             random.randint(1, 200), None)

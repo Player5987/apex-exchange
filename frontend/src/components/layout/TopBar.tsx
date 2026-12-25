@@ -1,4 +1,6 @@
 import { useExchangeStore } from '../../store/useExchangeStore';
+import CommandPalette from './CommandPalette';
+import Notifications from './Notifications';
 
 export default function TopBar() {
   const { connected, latencyMs } = useExchangeStore();
@@ -18,12 +20,14 @@ export default function TopBar() {
           Precision Trading. Engineered Performance.
         </span>
       </div>
+      <CommandPalette />
       <div className="flex items-center gap-gutter-md font-mono text-mono-xs">
         <span role="status" className={`px-2.5 py-1 rounded-sm border ${tone}`}>
           {connected
             ? `● MARKET OPEN${latencyMs === null ? '' : ` • ${latencyMs.toFixed(1)}ms`}`
             : '● RECONNECTING'}
         </span>
+        <Notifications />
         <span className="px-1.5 py-1 rounded-sm bg-primary-container text-on-primary-container">T4</span>
         <span>TRADER-04</span>
       </div>

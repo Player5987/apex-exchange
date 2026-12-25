@@ -8,6 +8,8 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import or_, select
 
@@ -240,3 +242,20 @@ async def portfolio():
         "daily_pnl": [{"date": b["date"], "value": round(b["value"] - a["value"], 2)}
                       for a, b in zip(curve, curve[1:])],
     }
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
+
+# In production the same server also serves the built React app. Keep this last.
+STATIC_DIR = os.getenv("STATIC_DIR")
+if STATIC_DIR:
+    app.mount("/assets", StaticFiles(directory=f"{STATIC_DIR}/assets"))
+
+    @app.get("/{path:path}")
+    async def spa(path: str):
+        if path.startswith(("api/", "ws/")):
+            raise HTTPException(404)
+        return FileResponse(f"{STATIC_DIR}/index.html")

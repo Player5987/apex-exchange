@@ -11,6 +11,7 @@ from .events import redis
 from .models import Account
 
 router = APIRouter()
+viewers: set[WebSocket] = set()  # open browser tabs
 
 
 def redis_channel(name: str, account_id: int) -> str | None:
@@ -27,6 +28,7 @@ def redis_channel(name: str, account_id: int) -> str | None:
 @router.websocket("/ws/stream")
 async def stream(ws: WebSocket):
     await ws.accept()
+    viewers.add(ws)
     async with Session() as db:
         account_id = await db.scalar(
             select(Account.id).where(Account.trader_code == "TRADER-04"))
@@ -73,6 +75,7 @@ async def stream(ws: WebSocket):
             if t.exception() and not isinstance(t.exception(), WebSocketDisconnect):
                 raise t.exception()
     finally:
+        viewers.discard(ws)
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
