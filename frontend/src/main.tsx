@@ -8,12 +8,13 @@ import OrderBook from './pages/OrderBook';
 import Placeholder from './pages/Placeholder';
 import Portfolio from './pages/Portfolio';
 import Trade from './pages/Trade';
+import TradeHistory from './pages/TradeHistory';
 import { ROUTES } from './routes';
 
 const router = createBrowserRouter([
   {
     element: <AppShell />,
-    children: ROUTES.map((r) => ({ path: r.path, element: r.path === '/trade' ? <Trade /> : r.path === '/order-book' ? <OrderBook /> : r.path === '/my-orders' ? <MyOrders /> : r.path === '/portfolio' ? <Portfolio /> : <Placeholder title={r.label} /> })),
+    children: ROUTES.map((r) => ({ path: r.path, element: r.path === '/trade' ? <Trade /> : r.path === '/order-book' ? <OrderBook /> : r.path === '/my-orders' ? <MyOrders /> : r.path === '/portfolio' ? <Portfolio /> : r.path === '/trade-history' ? <TradeHistory /> : <Placeholder title={r.label} /> })),
   },
 ]);
 
