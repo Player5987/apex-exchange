@@ -1,5 +1,7 @@
+import asyncio
 import csv
 import io
+import os
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -9,7 +11,8 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import or_, select
 
-from . import service
+from . import bot, service
+from .stream import router
 from .db import Session
 from .models import Account, Candle, Instrument, Order, Position, Trade
 
@@ -19,10 +22,15 @@ TRADER = "TRADER-04"  # single demo user, no login
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await service.rebuild_book()
+    task = asyncio.create_task(bot.run()) if os.getenv("BOT", "1") == "1" else None
     yield
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 app = FastAPI(title="Apex Exchange", lifespan=lifespan)
+app.include_router(router)
 
 
 def money(minor: int | None):
@@ -93,13 +101,7 @@ async def candles(symbol: str, tf: Literal["1D", "1W", "1M", "3M", "1Y"] = "1D")
 async def orderbook(symbol: str, tick: float = 0.01, depth: int = 15):
     if not 0.01 <= tick <= 100 or not 1 <= depth <= 100:
         raise HTTPException(422, "tick or depth out of range")
-    snap = service.engine.get_order_book(symbol, depth, round(tick * 100))
-
-    def side(levels):
-        return [{"price": money(l.price), "qty": l.qty, "order_count": l.order_count,
-                 "cumulative_qty": l.cumulative_qty} for l in levels]
-
-    return {"symbol": symbol, "bids": side(snap.bids), "asks": side(snap.asks)}
+    return service.book_snapshot(symbol, depth, round(tick * 100))
 
 
 @app.post("/api/v1/orders", status_code=201)

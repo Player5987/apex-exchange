@@ -10,6 +10,7 @@ import apex_engine as ae
 from sqlalchemy import select
 
 from .db import Session
+from .events import publish
 from .models import Account, Instrument, Order, Position, Trade
 
 INR_PER_USD = 83.96  # fixed demo rate
@@ -123,9 +124,36 @@ async def settle(db, order: Order, inst: Instrument, qty: int, price: int):
         position.quantity -= qty
 
 
+def book_snapshot(symbol: str, depth: int = 15, tick: int = 1) -> dict:
+    snap = engine.get_order_book(symbol, depth, tick)
+
+    def side(levels):
+        return [{"price": l.price / 100, "qty": l.qty, "order_count": l.order_count,
+                 "cumulative_qty": l.cumulative_qty} for l in levels]
+
+    return {"symbol": symbol, "bids": side(snap.bids), "asks": side(snap.asks)}
+
+
+async def announce(symbol: str, orders: list[Order], trades: list[Trade]):
+    await publish(f"channel:book:{symbol}", book_snapshot(symbol), f"book:{symbol}")
+    for o in orders:
+        await publish(f"channel:orders:{o.account_id}", {
+            "order_id": o.order_id, "symbol": o.symbol, "side": o.side,
+            "status": o.status, "executed_qty": o.executed_qty,
+            "remaining_qty": o.remaining_qty})
+    for t in trades:
+        await publish(f"channel:trades:{symbol}", {
+            "trade_id": t.trade_id, "price": t.execution_price / 100,
+            "quantity": t.quantity, "side": t.side, "time": t.executed_at.isoformat()})
+    if trades:
+        last = {"symbol": symbol, "price": trades[-1].execution_price / 100}
+        await publish("channel:tickers", last, f"ticker:{symbol}")
+
+
 async def place_order(account_id: int, symbol: str, side: str, order_type: str,
                       qty: int, price: int | None) -> Order:
     async with lock:
+        touched, made = {}, []
         try:
             async with Session.begin() as db:
                 inst = await db.get(Instrument, symbol)
@@ -149,17 +177,20 @@ async def place_order(account_id: int, symbol: str, side: str, order_type: str,
                 for fill in result.trades:
                     other_id = fill.sell_order_id if side == "BUY" else fill.buy_order_id
                     other = await db.get(Order, other_id)
+                    touched[other.order_id] = other
                     for o in (order, other):
                         await settle(db, o, inst, fill.quantity, fill.price)
                         o.updated_at = now()
 
                     value = fill.price * fill.quantity
-                    db.add(Trade(
+                    trade = Trade(
                         trade_id=f"TRD-{uuid.uuid4().hex[:10].upper()}",
                         buy_order_id=fill.buy_order_id, sell_order_id=fill.sell_order_id,
                         symbol=symbol, side=side, execution_price=fill.price,
                         quantity=fill.quantity, total_value=value, fee=fee_on(value),
-                        venue="APEX", executed_at=now()))
+                        venue="APEX", executed_at=now())
+                    db.add(trade)
+                    made.append(trade)
 
                     inst.vwap = round((inst.vwap * inst.volume_24h + value)
                                       / (inst.volume_24h + fill.quantity))
@@ -170,6 +201,7 @@ async def place_order(account_id: int, symbol: str, side: str, order_type: str,
 
                 if order_type == "MARKET" and order.remaining_qty:
                     order.status = "CANCELLED"
+            await announce(symbol, [order, *touched.values()], made)
             return order
         except Rejected:
             raise
@@ -191,4 +223,5 @@ async def cancel_order(account_id: int, order_id: str) -> bool:
             order.status = "CANCELLED"
             order.updated_at = now()
         engine.cancel_order(order.symbol, order_id)
+        await announce(order.symbol, [order], [])
         return True
