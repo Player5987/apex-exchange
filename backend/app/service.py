@@ -19,6 +19,7 @@ OPEN = ("OPEN", "PARTIALLY_FILLED")
 
 engine = ae.MatchingEngine()
 lock = asyncio.Lock()  # one order change at a time
+latency_us: dict[str, float] = {}  # last C++ match time per symbol
 
 
 class Rejected(Exception):
@@ -44,10 +45,12 @@ def cost(value: int, currency: str) -> int:
 
 
 def send_to_engine(order: Order, qty: int):
-    return engine.submit_order(
+    result = engine.submit_order(
         order.order_id, str(order.account_id), order.symbol,
         getattr(ae.Side, order.side), getattr(ae.OrderType, order.order_type),
         order.limit_price or 0, qty)
+    latency_us[order.symbol] = result.match_latency_us
+    return result
 
 
 async def rebuild_book():
@@ -131,7 +134,8 @@ def book_snapshot(symbol: str, depth: int = 15, tick: int = 1) -> dict:
         return [{"price": l.price / 100, "qty": l.qty, "order_count": l.order_count,
                  "cumulative_qty": l.cumulative_qty} for l in levels]
 
-    return {"symbol": symbol, "bids": side(snap.bids), "asks": side(snap.asks)}
+    return {"symbol": symbol, "bids": side(snap.bids), "asks": side(snap.asks),
+            "latency_us": latency_us.get(symbol)}
 
 
 async def announce(symbol: str, orders: list[Order], trades: list[Trade]):
