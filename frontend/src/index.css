@@ -1,0 +1,6 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; font-variant-numeric: tabular-nums; }
+* { box-shadow: none !important; }
