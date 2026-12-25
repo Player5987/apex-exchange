@@ -83,7 +83,8 @@ export default function Trade() {
   // Fill in the price once when a new symbol is picked.
   const ready = inst !== undefined;
   useEffect(() => {
-    if (inst) setPrice(inst.last_price.toFixed(2));
+    // A price clicked on the Order Book page arrives in the URL.
+    if (inst) setPrice(params.get('price') ?? inst.last_price.toFixed(2));
     setMessage(undefined);
   }, [symbol, ready]);
 
