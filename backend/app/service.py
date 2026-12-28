@@ -61,6 +61,8 @@ async def rebuild_book():
         rows = await db.scalars(
             select(Order).where(Order.status.in_(OPEN)).order_by(Order.created_at))
         for order in rows:
+            if order.remaining_qty <= 0:
+               continue
             send_to_engine(order, order.remaining_qty)
 
 
